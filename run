@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Developer entry point. Run `./run help` for the list of commands.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+API_PORT="${API_PORT:-8080}"
+API_URL="http://localhost:${API_PORT}"
+
+usage() {
+  cat <<EOF
+Usage: ./run [command]
+
+Commands:
+  up                start the API and PostgreSQL in Docker (default)
+  down              stop the containers (data is kept)
+  clean             stop the containers and delete the database volume
+  logs              follow the API logs
+  test              run the unit tests (requires Go)
+  test-integration  run all tests, including against a real PostgreSQL (requires Go and Docker)
+  smoke             smoke-test the running API (start it first with ./run up)
+  help             show this message
+
+Environment:
+  API_PORT          host port for the API (default 8080)
+EOF
+}
+
+up() {
+  docker compose up --build --detach
+  printf 'Waiting for the API at %s ' "$API_URL"
+  for _ in $(seq 1 60); do
+    if curl --silent --fail "$API_URL/healthz" >/dev/null 2>&1; then
+      printf '\nAPI is ready at %s\n\n' "$API_URL"
+      cat <<EOF
+Try it:
+  curl -i -X POST $API_URL/accounts -H 'Content-Type: application/json' -d '{"document_number": "12345678900"}'
+  curl -i $API_URL/accounts/1
+  curl -i -X POST $API_URL/transactions -H 'Content-Type: application/json' -d '{"account_id": 1, "operation_type_id": 4, "amount": 123.45}'
+
+Logs: ./run logs    Stop: ./run down
+EOF
+      return 0
+    fi
+    printf '.'
+    sleep 1
+  done
+  printf '\nThe API did not become healthy in time. Recent logs:\n' >&2
+  docker compose logs --tail 50 api >&2
+  return 1
+}
+
+case "${1:-up}" in
+  up) up ;;
+  down) docker compose down ;;
+  clean) docker compose down --volumes ;;
+  logs) docker compose logs --follow api ;;
+  test) go test ./... ;;
+  test-integration) go test -tags integration ./... ;;
+  smoke) bash scripts/smoke.sh "$API_URL" ;;
+  help | -h | --help) usage ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

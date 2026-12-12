@@ -1,0 +1,11 @@
+.git
+.github
+.idea
+.vscode
+*.md
+api/
+run
+scripts/
+compose.yaml
+Dockerfile
+.golangci.yml
